@@ -142,10 +142,10 @@
     <div class="grid">
       <div class="card span-12">
         <h2>Waiver targets</h2>
-        <p class="hint">Rostered in under 50% of leagues (FantasyPros average), not ruled out, ranked by expected PPR points per game over the last 3 weeks. Arrows compare with the 3 weeks before. "Under the radar" means the player is not on Sleeper's top-100 adds for the last day.</p>
+        <p class="hint">Rostered in under 50% of leagues (FantasyPros average), not ruled out, ranked by score: expected PPR points per game over the last 3 weeks, plus half of any rise over the 3 weeks before, scaled down for players on under half of their team's snaps. Arrows compare with the 3 weeks before. "Under the radar" means the player is not on Sleeper's top-100 adds for the last day.</p>
         <div class="scroll">
           <table id="t-waiver"><thead><tr>
-            <th>Player</th><th class="num">Expected / g</th><th class="num">Points / g</th><th class="num">Snap %</th>
+            <th>Player</th><th class="num">Score</th><th class="num">Expected / g</th><th class="num">Points / g</th><th class="num">Snap %</th>
             <th class="num">Target share</th><th class="num">Rostered</th><th class="num">Sleeper adds 24h</th><th></th>
           </tr></thead><tbody></tbody></table>
         </div>
@@ -385,7 +385,8 @@
       document.querySelector("#t-waiver tbody").innerHTML = targets.slice(0, 25).map(r => `
         <tr>
           <td>${esc(r.player_name)}<span class="pos">${esc(r.position)}</span></td>
-          <td class="num"><b>${n1(r.recent_expected)}</b>${arrow(r.recent_expected, r.prior_expected)}</td>
+          <td class="num"><b>${n1(r.waiver_score)}</b></td>
+          <td class="num">${n1(r.recent_expected)}${arrow(r.recent_expected, r.prior_expected)}</td>
           <td class="num">${n1(r.recent_ppg)}</td>
           <td class="num">${pct(r.recent_snap_pct)}${arrow(r.recent_snap_pct, r.prior_snap_pct)}</td>
           <td class="num">${r.position === "QB" ? "–" : pct(r.recent_target_share) + arrow(r.recent_target_share, r.prior_target_share)}</td>
@@ -393,7 +394,7 @@
           <td class="num">${r.adds_24h == null ? "–" : r.adds_24h.toLocaleString()}</td>
           <td>${r.injury_status ? `<span class="pill warn">${esc(r.injury_status)}</span>` : ""}
               ${r.adds_24h == null ? '<span class="pill quiet">Under the radar</span>' : ""}</td>
-        </tr>`).join("") || `<tr><td colspan="8">No ${V.pos}s pass the filter this week.</td></tr>`;
+        </tr>`).join("") || `<tr><td colspan="9">No ${V.pos}s pass the filter this week.</td></tr>`;
       const luckRows = (rows) => rows.map(r => `
         <tr><td>${esc(r.player_name)}</td><td class="num">${n1(r.ppr_per_game)}</td><td class="num">${n1(r.expected_per_game)}</td>
         <td class="num">${signed(r.over_expected_per_game)}</td>

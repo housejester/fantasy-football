@@ -63,6 +63,23 @@ source: player_week is duckdb.table('data/player_week.parquet') extend {
     total_te_premium is points_te_premium.sum()
     total_first_downs is points_first_downs.sum()
 
+    // Usage windows: the last 3 weeks against the 3 before them.
+    recent_games is count() { where: weeks_ago < 3 }
+    recent_ppg is points_ppr.avg() { where: weeks_ago < 3 }
+    recent_expected is expected_points_ppr.avg() { where: weeks_ago < 3 }
+    prior_expected is expected_points_ppr.avg() { where: weeks_ago >= 3 and weeks_ago < 6 }
+    recent_snap_pct is snap_pct.avg() { where: weeks_ago < 3 }
+    prior_snap_pct is snap_pct.avg() { where: weeks_ago >= 3 and weeks_ago < 6 }
+    recent_target_share is target_share.avg() { where: weeks_ago < 3 }
+    prior_target_share is target_share.avg() { where: weeks_ago >= 3 and weeks_ago < 6 }
+
+    #(doc) Waiver score: recent expected PPR points per game, plus half of any rise over the
+    #(doc) 3 weeks before, all scaled down for players on under half of their team's snaps.
+    #(doc) The snap scaling keeps a few goal-line or garbage-time touches from topping the list.
+    waiver_score is
+      least(recent_snap_pct / 0.5, 1)
+      * (recent_expected + 0.5 * greatest(recent_expected - coalesce(prior_expected, 0), 0))
+
   #(doc) Weeks in the data, newest first
   view: week_list is {
     group_by: week_number, weeks_ago
@@ -122,14 +139,15 @@ source: player_week is duckdb.table('data/player_week.parquet') extend {
   view: usage_trend is {
     group_by: player_id, player_name, position
     aggregate:
-      recent_games is count() { where: weeks_ago < 3 }
-      recent_ppg is points_ppr.avg() { where: weeks_ago < 3 }
-      recent_expected is expected_points_ppr.avg() { where: weeks_ago < 3 }
-      prior_expected is expected_points_ppr.avg() { where: weeks_ago >= 3 and weeks_ago < 6 }
-      recent_snap_pct is snap_pct.avg() { where: weeks_ago < 3 }
-      prior_snap_pct is snap_pct.avg() { where: weeks_ago >= 3 and weeks_ago < 6 }
-      recent_target_share is target_share.avg() { where: weeks_ago < 3 }
-      prior_target_share is target_share.avg() { where: weeks_ago >= 3 and weeks_ago < 6 }
+      recent_games
+      recent_ppg
+      recent_expected
+      prior_expected
+      recent_snap_pct
+      prior_snap_pct
+      recent_target_share
+      prior_target_share
+      waiver_score
       rostered_pct is market.rostered_pct.max()
       adds_24h is market.adds_24h.max()
       adds_7d is market.adds_7d.max()
@@ -137,14 +155,14 @@ source: player_week is duckdb.table('data/player_week.parquet') extend {
     having: recent_games >= 2
   }
 
-  #(doc) Waiver targets: rising expected points, rostered in under half of leagues, not ruled out.
+  #(doc) Waiver targets: rostered in under half of leagues, not ruled out, ranked by waiver_score.
   #(doc) A null rostered_pct means FantasyPros did not rank the player this week.
   view: waiver_targets is usage_trend + {
     having:
       recent_expected >= 5
       and (rostered_pct < 50 or rostered_pct is null)
       and (injury_status is null or injury_status != 'Out')
-    order_by: recent_expected desc
+    order_by: waiver_score desc
     limit: 40
   }
 
