@@ -1,0 +1,435 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fantasy Football Lab</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --ink: #14171f; --muted: #5d6573; --line: #e3e6eb;
+    --accent: #1f7a4d; --accent-soft: rgba(31,122,77,.12); --up: #1f7a4d; --down: #b4372f;
+    --warn: #a86400; --chip: #eef0f3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1216; --card: #171b21; --ink: #e8eaee; --muted: #9aa3b0; --line: #2a3039;
+      --accent: #4cc38a; --accent-soft: rgba(76,195,138,.14); --up: #4cc38a; --down: #f0776d;
+      --warn: #e6a54a; --chip: #222831;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { padding: 20px 20px 0; max-width: 1180px; margin: 0 auto; }
+  h1 { margin: 0; font-size: 22px; letter-spacing: -.01em; }
+  .sub { color: var(--muted); margin: 4px 0 14px; }
+  nav { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
+  nav button { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted);
+               padding: 10px 14px; font: inherit; font-weight: 600; cursor: pointer; }
+  nav button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+  main { max-width: 1180px; margin: 0 auto; padding: 16px 20px 32px; }
+  section[hidden] { display: none; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-bottom: 14px; }
+  .controls label { color: var(--muted); font-size: 12px; display: flex; gap: 6px; align-items: center; }
+  select { font: inherit; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--line);
+           background: var(--card); color: var(--ink); }
+  .chips { display: flex; gap: 4px; }
+  .chips button { border: 1px solid var(--line); background: var(--card); color: var(--ink);
+                  border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+  .chips button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .grid { display: grid; gap: 14px; grid-template-columns: repeat(12, 1fr); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+  .card h2 { font-size: 14px; margin: 0 0 2px; }
+  .card .hint { color: var(--muted); font-size: 12px; margin: 0 0 10px; }
+  .span-12 { grid-column: span 12; } .span-8 { grid-column: span 8; } .span-6 { grid-column: span 6; }
+  .span-4 { grid-column: span 4; }
+  @media (max-width: 860px) { .span-8, .span-6, .span-4 { grid-column: span 12; } }
+  .kpi .label { color: var(--muted); font-size: 12px; }
+  .kpi .value { font-size: 20px; font-weight: 700; margin-top: 2px; }
+  .kpi .note { color: var(--muted); font-size: 12px; }
+  .chart { position: relative; height: 340px; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .up { color: var(--up); } .down { color: var(--down); }
+  .pill { display: inline-block; padding: 0 7px; border-radius: 999px; font-size: 11px; font-weight: 600;
+          background: var(--chip); color: var(--muted); }
+  .pill.warn { color: var(--warn); }
+  .pill.quiet { background: var(--accent-soft); color: var(--accent); }
+  .pos { color: var(--muted); font-size: 11px; margin-left: 4px; }
+  footer { max-width: 1180px; margin: 0 auto; padding: 0 20px 32px; color: var(--muted); font-size: 12px; }
+  footer a { color: inherit; }
+  .err { background: #fdecea; color: #8a1c13; border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Fantasy Football Lab</h1>
+  <p class="sub" id="freshness">2026 season · loading…</p>
+  <nav role="tablist">
+    <button role="tab" aria-selected="true" data-tab="week">Week in review</button>
+    <button role="tab" aria-selected="false" data-tab="rules">Ruleset lab</button>
+    <button role="tab" aria-selected="false" data-tab="waiver">Waiver wire</button>
+  </nav>
+</header>
+
+<main>
+  <div id="errors"></div>
+
+  <!-- Week in review -->
+  <section id="tab-week">
+    <div class="controls">
+      <label>Week <select id="w-week"></select></label>
+      <label>Scoring <select id="w-format"></select></label>
+      <div class="chips" id="w-pos"></div>
+    </div>
+    <div class="grid">
+      <div class="card kpi span-4"><div class="label">Top scorer</div><div class="value" id="k-top">–</div><div class="note" id="k-top-n"></div></div>
+      <div class="card kpi span-4"><div class="label">Biggest week above their season average</div><div class="value" id="k-boom">–</div><div class="note" id="k-boom-n"></div></div>
+      <div class="card kpi span-4"><div class="label">Most points beyond their opportunity</div><div class="value" id="k-hot">–</div><div class="note" id="k-hot-n"></div></div>
+
+      <div class="card span-8">
+        <h2>Top 12 scorers</h2>
+        <p class="hint">Points scored against expected points: the gap is touchdowns and big plays beyond what the player's usage predicted.</p>
+        <div class="chart"><canvas id="c-week"></canvas></div>
+      </div>
+      <div class="card span-4">
+        <h2 id="d-title">Softest defenses</h2>
+        <p class="hint">PPR points allowed per game to the position, last 4 weeks.</p>
+        <table id="t-def"><thead><tr><th>Defense</th><th class="num">Last 4</th><th class="num">Season</th></tr></thead><tbody></tbody></table>
+      </div>
+
+      <div class="card span-12">
+        <h2>Scorers</h2>
+        <p class="hint">"vs avg" compares the week with the player's season points per game; "vs exp" with ffopportunity's expected points for the week.</p>
+        <div class="scroll">
+          <table id="t-week"><thead><tr>
+            <th>#</th><th>Player</th><th>Team</th><th>Opp</th><th class="num">Points</th>
+            <th class="num">Expected</th><th class="num">vs exp</th><th class="num">Season avg</th><th class="num">vs avg</th>
+            <th class="num">Snaps</th><th class="num">Targets</th><th class="num">Carries</th>
+          </tr></thead><tbody></tbody></table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Ruleset lab -->
+  <section id="tab-rules" hidden>
+    <div class="controls">
+      <label>From <select id="r-a"></select></label>
+      <label>To <select id="r-b"></select></label>
+      <div class="chips" id="r-pos"></div>
+    </div>
+    <div class="grid">
+      <div class="card span-8">
+        <h2 id="r-title">Who moves when the rules change</h2>
+        <p class="hint">Season positional rank under each format, for the eight biggest movers among the top 36 at the position (at least 4 games).</p>
+        <div class="chart"><canvas id="c-rules"></canvas></div>
+      </div>
+      <div class="card span-4">
+        <h2>Biggest risers and fallers</h2>
+        <p class="hint">Change in positional rank, top 36 under either format.</p>
+        <table id="t-movers"><thead><tr><th>Player</th><th class="num">From</th><th class="num">To</th><th class="num">Move</th></tr></thead><tbody></tbody></table>
+      </div>
+    </div>
+  </section>
+
+  <!-- Waiver wire -->
+  <section id="tab-waiver" hidden>
+    <div class="controls"><div class="chips" id="v-pos"></div></div>
+    <div class="grid">
+      <div class="card span-12">
+        <h2>Waiver targets</h2>
+        <p class="hint">Rostered in under 50% of leagues (FantasyPros average), not ruled out, ranked by expected PPR points per game over the last 3 weeks. Arrows compare with the 3 weeks before. "Under the radar" means the player is not on Sleeper's top-100 adds for the last day.</p>
+        <div class="scroll">
+          <table id="t-waiver"><thead><tr>
+            <th>Player</th><th class="num">Expected / g</th><th class="num">Points / g</th><th class="num">Snap %</th>
+            <th class="num">Target share</th><th class="num">Rostered</th><th class="num">Sleeper adds 24h</th><th></th>
+          </tr></thead><tbody></tbody></table>
+        </div>
+      </div>
+      <div class="card span-6">
+        <h2>Buy low</h2>
+        <p class="hint">Scoring furthest below their opportunity this season (expected 8+ per game, 5+ games).</p>
+        <table id="t-buy"><thead><tr><th>Player</th><th class="num">Points / g</th><th class="num">Expected / g</th><th class="num">Gap</th><th class="num">Rostered</th></tr></thead><tbody></tbody></table>
+      </div>
+      <div class="card span-6">
+        <h2>Sell high</h2>
+        <p class="hint">Scoring furthest above their opportunity, usually on touchdowns that may not repeat.</p>
+        <table id="t-sell"><thead><tr><th>Player</th><th class="num">Points / g</th><th class="num">Expected / g</th><th class="num">Gap</th><th class="num">Rostered</th></tr></thead><tbody></tbody></table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  Data: <a href="https://github.com/nflverse/nflverse-data" target="_blank" rel="noopener">nflverse</a> (stats, snaps, injuries),
+  <a href="https://github.com/ffverse/ffopportunity" target="_blank" rel="noopener">ffopportunity</a> (expected points),
+  <a href="https://sleeper.com" target="_blank" rel="noopener">Sleeper</a> (trending adds),
+  <a href="https://github.com/dynastyprocess/data" target="_blank" rel="noopener">DynastyProcess</a> (player IDs; FantasyPros rostered %).
+  Not affiliated with the NFL or any league platform.
+</footer>
+
+<script src="/sdk/publisher.js"></script>
+<script src="./vendor/chart.umd.js"></script>
+<script type="module">
+  const MODEL = "fantasy.malloy";
+  const run = (q) => Publisher.query(MODEL, `run: player_week -> ${q}`);
+
+  // Every value interpolated into a query comes from these fixed lists or from
+  // the model's own week numbers, never from free text.
+  const POSITIONS = ["QB", "RB", "WR", "TE"];
+  const FORMATS = [
+    { key: "ppr", season: "total_ppr", label: "Full PPR" },
+    { key: "half_ppr", season: "total_half_ppr", label: "Half PPR" },
+    { key: "standard", season: "total_standard", label: "Standard" },
+    { key: "pass_td_6", season: "total_6pt_pass_td", label: "6-pt passing TD" },
+    { key: "te_premium", season: "total_te_premium", label: "TE premium (+0.5/rec)" },
+    { key: "first_down_bonus", season: "total_first_downs", label: "+0.5 per first down" },
+  ];
+  const fmtByKey = Object.fromEntries(FORMATS.map(f => [f.key, f]));
+
+  const esc = (s) => String(s ?? "").replace(/[<>&"]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[c]));
+  const n1 = (v) => v == null ? "–" : Number(v).toFixed(1);
+  const pct = (v) => v == null ? "–" : `${Math.round(v * 100)}%`;
+  const signed = (v) => v == null ? "–" : `<span class="${v >= 0 ? "up" : "down"}">${v >= 0 ? "+" : ""}${v.toFixed(1)}</span>`;
+  const arrow = (now, before) => (now == null || before == null) ? "" :
+    now > before * 1.1 + 0.01 ? ' <span class="up">▲</span>' : now < before * 0.9 - 0.01 ? ' <span class="down">▼</span>' : "";
+  const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+  function showError(where, e) {
+    console.error(where, e);
+    const div = document.createElement("div");
+    div.className = "err";
+    div.textContent = `${where}: ${e?.message ?? e}`;
+    document.getElementById("errors").appendChild(div);
+  }
+
+  function chips(id, options, initial, onChange) {
+    const el = document.getElementById(id);
+    let current = initial;
+    const draw = () => {
+      el.innerHTML = options.map(o =>
+        `<button type="button" data-v="${o}" aria-pressed="${o === current}">${o === "" ? "All" : o}</button>`).join("");
+    };
+    el.addEventListener("click", (ev) => {
+      const v = ev.target?.dataset?.v;
+      if (v === undefined) return;
+      current = v; draw(); onChange(v);
+    });
+    draw();
+  }
+
+  function fillSelect(id, items, value) {
+    const sel = document.getElementById(id);
+    sel.innerHTML = items.map(([v, label]) => `<option value="${esc(v)}">${esc(label)}</option>`).join("");
+    sel.value = value;
+  }
+
+  // ---- tabs -----------------------------------------------------------
+  const loaded = {};
+  document.querySelector("nav").addEventListener("click", (ev) => {
+    const tab = ev.target?.dataset?.tab;
+    if (!tab) return;
+    for (const b of document.querySelectorAll("nav button")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
+    for (const s of document.querySelectorAll("main section")) s.hidden = s.id !== `tab-${tab}`;
+    if (!loaded[tab]) { loaded[tab] = true; ({ rules: refreshRules, waiver: refreshWaiver }[tab])?.(); }
+  });
+
+  // ---- week in review -------------------------------------------------
+  const W = { week: null, format: "ppr", pos: "" };
+  let baseline = new Map();
+  let weekChart = null;
+
+  async function refreshWeek() {
+    try {
+      const f = fmtByKey[W.format];
+      const where = [`week_number = ${Number(W.week)}`];
+      if (W.pos) where.push(`position = '${W.pos}'`);
+      const defPos = W.pos || "WR";
+      const [rows, defense] = await Promise.all([
+        run(`week_scores + { where: ${where.join(" and ")}; order_by: ${f.key} desc }`),
+        run(`defense_vs_position + { where: position = '${defPos}'; order_by: allowed_last_4 desc; limit: 8 }`),
+      ]);
+      for (const r of rows) {
+        const b = baseline.get(r.player_id);
+        r.pts = r[f.key];
+        r.vs_exp = r.expected == null ? null : r.ppr - r.expected;
+        r.season_ppg = b?.ppr_per_game ?? null;
+        r.vs_avg = r.season_ppg == null ? null : r.ppr - r.season_ppg;
+      }
+      renderWeekKpis(rows, f);
+      renderWeekChart(rows.slice(0, 12), f);
+      renderWeekTable(rows);
+      document.getElementById("d-title").textContent = `Softest defenses vs ${defPos}`;
+      document.querySelector("#t-def tbody").innerHTML = defense.map(d => `
+        <tr><td>${esc(d.opponent)}</td><td class="num">${n1(d.allowed_last_4)}</td><td class="num">${n1(d.allowed_per_game)}</td></tr>`).join("");
+    } catch (e) { showError("Week in review", e); }
+  }
+
+  function renderWeekKpis(rows, f) {
+    const set = (id, name, note) => {
+      document.getElementById(id).textContent = name ?? "–";
+      document.getElementById(`${id}-n`).textContent = note ?? "";
+    };
+    const top = rows[0];
+    set("k-top", top?.player_name, top && `${n1(top.pts)} ${f.label} points · ${top.position}, ${top.team} vs ${top.opponent}`);
+    const enough = rows.filter(r => r.vs_avg != null && (baseline.get(r.player_id)?.games ?? 0) >= 4);
+    const boom = [...enough].sort((a, b) => b.vs_avg - a.vs_avg)[0];
+    set("k-boom", boom?.player_name, boom && `${n1(boom.ppr)} PPR against a ${n1(boom.season_ppg)} average`);
+    const hot = [...rows].filter(r => r.vs_exp != null).sort((a, b) => b.vs_exp - a.vs_exp)[0];
+    set("k-hot", hot?.player_name, hot && `${n1(hot.ppr)} PPR on ${n1(hot.expected)} expected`);
+  }
+
+  function renderWeekChart(rows, f) {
+    const labels = rows.map(r => `${r.player_name} (${r.position})`);
+    const data = {
+      labels,
+      datasets: [
+        { label: `${f.label} points`, data: rows.map(r => r.pts), backgroundColor: css("--accent"), borderRadius: 3 },
+        { label: "Expected (PPR)", data: rows.map(r => r.expected), backgroundColor: css("--line"), borderRadius: 3 },
+      ],
+    };
+    if (weekChart) { weekChart.data = data; weekChart.update(); return; }
+    weekChart = new Chart(document.getElementById("c-week"), {
+      type: "bar", data,
+      options: {
+        indexAxis: "y", responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { position: "bottom", labels: { color: css("--muted"), boxWidth: 10 } } },
+        scales: {
+          x: { beginAtZero: true, grid: { color: css("--line") }, ticks: { color: css("--muted") } },
+          y: { grid: { display: false }, ticks: { color: css("--ink") } },
+        },
+      },
+    });
+  }
+
+  function renderWeekTable(rows) {
+    document.querySelector("#t-week tbody").innerHTML = rows.slice(0, 40).map((r, i) => `
+      <tr>
+        <td>${i + 1}</td>
+        <td>${esc(r.player_name)}<span class="pos">${esc(r.position)}</span></td>
+        <td>${esc(r.team)}</td><td>${esc(r.opponent)}</td>
+        <td class="num"><b>${n1(r.pts)}</b></td>
+        <td class="num">${n1(r.expected)}</td><td class="num">${signed(r.vs_exp)}</td>
+        <td class="num">${n1(r.season_ppg)}</td><td class="num">${signed(r.vs_avg)}</td>
+        <td class="num">${pct(r.snaps)}</td><td class="num">${r.tgts ?? 0}</td><td class="num">${r.rush_att ?? 0}</td>
+      </tr>`).join("");
+  }
+
+  // ---- ruleset lab ----------------------------------------------------
+  const R = { a: "ppr", b: "standard", pos: "WR" };
+  let seasonRows = null;
+  let rulesChart = null;
+
+  async function refreshRules() {
+    try {
+      seasonRows ??= await run("season_by_format");
+      const fa = fmtByKey[R.a], fb = fmtByKey[R.b];
+      const pool = seasonRows.filter(r => r.position === R.pos);
+      const rank = (key) => {
+        const m = new Map();
+        [...pool].sort((x, y) => y[key] - x[key]).forEach((r, i) => m.set(r.player_id, i + 1));
+        return m;
+      };
+      const ra = rank(fa.season), rb = rank(fb.season);
+      const movers = pool
+        .map(r => ({ ...r, from: ra.get(r.player_id), to: rb.get(r.player_id) }))
+        .filter(r => r.from <= 36 || r.to <= 36)
+        .map(r => ({ ...r, move: r.from - r.to }))
+        .sort((x, y) => Math.abs(y.move) - Math.abs(x.move) || x.to - y.to);
+
+      document.getElementById("r-title").textContent = `${R.pos} ranks: ${fa.label} to ${fb.label}`;
+      document.querySelector("#t-movers tbody").innerHTML = movers.slice(0, 15).map(r => `
+        <tr><td>${esc(r.player_name)}</td><td class="num">${R.pos}${r.from}</td><td class="num">${R.pos}${r.to}</td>
+        <td class="num">${r.move === 0 ? "–" : `<span class="${r.move > 0 ? "up" : "down"}">${r.move > 0 ? "▲" : "▼"} ${Math.abs(r.move)}</span>`}</td></tr>`).join("")
+        || `<tr><td colspan="4">No change: these two formats rank ${R.pos}s the same.</td></tr>`;
+
+      const top = movers.filter(r => r.move !== 0).slice(0, 8);
+      const palette = [css("--accent"), "#3b82f6", "#e0699f", "#d08a1e", "#8b5cf6", "#0ea5a4", "#b4372f", "#6b7280"];
+      const data = {
+        labels: [fa.label, fb.label],
+        datasets: top.map((r, i) => ({
+          label: r.player_name, data: [r.from, r.to], borderColor: palette[i], backgroundColor: palette[i],
+          tension: 0, pointRadius: 4,
+        })),
+      };
+      if (rulesChart) { rulesChart.data = data; rulesChart.update(); return; }
+      rulesChart = new Chart(document.getElementById("c-rules"), {
+        type: "line", data,
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: { legend: { position: "right", labels: { color: css("--ink"), boxWidth: 10 } } },
+          scales: {
+            y: { reverse: true, title: { display: true, text: "Positional rank", color: css("--muted") },
+                 grid: { color: css("--line") }, ticks: { color: css("--muted"), precision: 0 } },
+            x: { grid: { display: false }, ticks: { color: css("--ink") } },
+          },
+        },
+      });
+    } catch (e) { showError("Ruleset lab", e); }
+  }
+
+  // ---- waiver wire ----------------------------------------------------
+  const V = { pos: "RB" };
+
+  async function refreshWaiver() {
+    try {
+      const [targets, buy, sell] = await Promise.all([
+        run(`waiver_targets + { where: position = '${V.pos}' }`),
+        run(`buy_low + { where: position = '${V.pos}'; limit: 10 }`),
+        run(`sell_high + { where: position = '${V.pos}'; limit: 10 }`),
+      ]);
+      document.querySelector("#t-waiver tbody").innerHTML = targets.slice(0, 25).map(r => `
+        <tr>
+          <td>${esc(r.player_name)}<span class="pos">${esc(r.position)}</span></td>
+          <td class="num"><b>${n1(r.recent_expected)}</b>${arrow(r.recent_expected, r.prior_expected)}</td>
+          <td class="num">${n1(r.recent_ppg)}</td>
+          <td class="num">${pct(r.recent_snap_pct)}${arrow(r.recent_snap_pct, r.prior_snap_pct)}</td>
+          <td class="num">${r.position === "QB" ? "–" : pct(r.recent_target_share) + arrow(r.recent_target_share, r.prior_target_share)}</td>
+          <td class="num">${r.rostered_pct == null ? "–" : `${Math.round(r.rostered_pct)}%`}</td>
+          <td class="num">${r.adds_24h == null ? "–" : r.adds_24h.toLocaleString()}</td>
+          <td>${r.injury_status ? `<span class="pill warn">${esc(r.injury_status)}</span>` : ""}
+              ${r.adds_24h == null ? '<span class="pill quiet">Under the radar</span>' : ""}</td>
+        </tr>`).join("") || `<tr><td colspan="8">No ${V.pos}s pass the filter this week.</td></tr>`;
+      const luckRows = (rows) => rows.map(r => `
+        <tr><td>${esc(r.player_name)}</td><td class="num">${n1(r.ppr_per_game)}</td><td class="num">${n1(r.expected_per_game)}</td>
+        <td class="num">${signed(r.over_expected_per_game)}</td>
+        <td class="num">${r.rostered_pct == null ? "–" : `${Math.round(r.rostered_pct)}%`}</td></tr>`).join("");
+      document.querySelector("#t-buy tbody").innerHTML = luckRows(buy);
+      document.querySelector("#t-sell tbody").innerHTML = luckRows(sell);
+    } catch (e) { showError("Waiver wire", e); }
+  }
+
+  // ---- boot -----------------------------------------------------------
+  async function boot() {
+    try {
+      const meta = await fetch("./meta.json").then(r => r.ok ? r.json() : null).catch(() => null);
+      if (meta) {
+        const when = new Date(meta.fetched_at).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+        document.getElementById("freshness").textContent =
+          `${meta.season} season through week ${meta.latest_week} · updated ${when}. The latest week fills in once Monday night's game is final.`;
+      }
+      const [weeks, base] = await Promise.all([run("week_list"), run("season_baseline")]);
+      baseline = new Map(base.map(b => [b.player_id, b]));
+      W.week = weeks[0]?.week_number;
+      fillSelect("w-week", weeks.map(w => [w.week_number, `Week ${w.week_number}`]), W.week);
+      fillSelect("w-format", FORMATS.map(f => [f.key, f.label]), W.format);
+      fillSelect("r-a", FORMATS.map(f => [f.key, f.label]), R.a);
+      fillSelect("r-b", FORMATS.map(f => [f.key, f.label]), R.b);
+      chips("w-pos", ["", ...POSITIONS], W.pos, v => { W.pos = v; refreshWeek(); });
+      chips("r-pos", POSITIONS, R.pos, v => { R.pos = v; refreshRules(); });
+      chips("v-pos", POSITIONS, V.pos, v => { V.pos = v; refreshWaiver(); });
+      document.getElementById("w-week").addEventListener("change", e => { W.week = Number(e.target.value); refreshWeek(); });
+      document.getElementById("w-format").addEventListener("change", e => { W.format = e.target.value; refreshWeek(); });
+      document.getElementById("r-a").addEventListener("change", e => { R.a = e.target.value; refreshRules(); });
+      document.getElementById("r-b").addEventListener("change", e => { R.b = e.target.value; refreshRules(); });
+      await refreshWeek();
+    } catch (e) { showError("Loading", e); }
+  }
+  boot();
+</script>
+</body>
+</html>

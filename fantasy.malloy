@@ -1,0 +1,168 @@
+// Fantasy football, 2026 NFL regular season, skill positions (QB, RB, WR, TE).
+//
+// Data (refreshed by scripts/fetch.py, all free and public):
+//   nflverse        box scores, snap counts, injury report, schedule
+//   ffopportunity   expected fantasy points per player-week (PPR)
+//   Sleeper         trending adds and drops (top 100, 24 hours and 7 days)
+//   DynastyProcess  ID crosswalk; FantasyPros weekly expert rank and average % rostered
+//
+// `weeks_ago` counts back from the latest week in the data (0 = latest). The
+// latest week can be partial until Monday night's game is in.
+
+source: players is duckdb.table('data/players.parquet') extend {
+  primary_key: player_id
+}
+
+source: market is duckdb.table('data/market.parquet') extend {
+  primary_key: player_id
+}
+
+source: injuries is duckdb.table('data/injuries.parquet') extend {
+  primary_key: player_id
+}
+
+source: schedule is duckdb.table('data/schedule.parquet') extend {
+  primary_key: game_id
+}
+
+source: player_week is duckdb.table('data/player_week.parquet') extend {
+  join_one: market with player_id
+  join_one: injury is injuries with player_id
+
+  dimension:
+    #(doc) Rushing plus receiving first downs
+    first_downs is coalesce(rushing_first_downs, 0) + coalesce(receiving_first_downs, 0)
+    catches is coalesce(receptions, 0)
+
+    // Scoring formats. Full PPR is nflverse's own number (verified against the
+    // raw stats); every other format is a change from it.
+    #(doc) Full PPR: 1 point per reception, 4 per passing TD
+    points_ppr is nflverse_points_ppr
+    #(doc) Half PPR: 0.5 per reception
+    points_half_ppr is nflverse_points_ppr - 0.5 * catches
+    #(doc) Standard: no points per reception
+    points_standard is nflverse_points_ppr - catches
+    #(doc) Full PPR with 6-point passing touchdowns
+    points_6pt_pass_td is nflverse_points_ppr + 2 * coalesce(passing_tds, 0)
+    #(doc) Full PPR plus 0.5 per reception for tight ends
+    points_te_premium is nflverse_points_ppr + (pick 0.5 * catches when position = 'TE' else 0)
+    #(doc) Full PPR plus 0.5 per rushing or receiving first down
+    points_first_downs is nflverse_points_ppr + 0.5 * first_downs
+    #(doc) PPR points minus expected PPR points: positive = ran hot (often touchdowns), negative = unlucky
+    points_over_expected is nflverse_points_ppr - expected_points_ppr
+
+  measure:
+    games is count()
+    ppr_per_game is points_ppr.avg()
+    expected_per_game is expected_points_ppr.avg()
+    over_expected_per_game is points_over_expected.avg()
+    total_ppr is points_ppr.sum()
+    total_half_ppr is points_half_ppr.sum()
+    total_standard is points_standard.sum()
+    total_6pt_pass_td is points_6pt_pass_td.sum()
+    total_te_premium is points_te_premium.sum()
+    total_first_downs is points_first_downs.sum()
+
+  #(doc) Weeks in the data, newest first
+  view: week_list is {
+    group_by: week_number, weeks_ago
+    aggregate: games
+    order_by: week_number desc
+  }
+
+  #(doc) One week's scorers under every format; refine with a week filter
+  view: week_scores is {
+    group_by: player_id, player_name, position, team, opponent
+    aggregate:
+      ppr is points_ppr.sum()
+      half_ppr is points_half_ppr.sum()
+      standard is points_standard.sum()
+      pass_td_6 is points_6pt_pass_td.sum()
+      te_premium is points_te_premium.sum()
+      first_down_bonus is points_first_downs.sum()
+      expected is expected_points_ppr.sum()
+      snaps is snap_pct.max()
+      tgts is targets.sum()
+      rush_att is carries.sum()
+    order_by: ppr desc
+    limit: 60
+  }
+
+  #(doc) Season points per game for every player, to compare a week against
+  view: season_baseline is {
+    group_by: player_id
+    aggregate: games, ppr_per_game, expected_per_game
+  }
+
+  #(doc) Season totals under every format, for the ruleset lab
+  view: season_by_format is {
+    group_by: player_id, player_name, position
+    aggregate:
+      games
+      total_ppr
+      total_half_ppr
+      total_standard
+      total_6pt_pass_td
+      total_te_premium
+      total_first_downs
+    having: games >= 4
+    order_by: total_ppr desc
+  }
+
+  #(doc) PPR points allowed per game by each defense, by position
+  view: defense_vs_position is {
+    group_by: opponent, position
+    aggregate:
+      allowed_per_game is points_ppr.sum() / count(week_number)
+      allowed_last_4 is points_ppr.sum() { where: weeks_ago < 4 } / count(week_number) { where: weeks_ago < 4 }
+    order_by: allowed_per_game desc
+  }
+
+  #(doc) Usage over the last 3 weeks against the 3 before, with market signals
+  view: usage_trend is {
+    group_by: player_id, player_name, position
+    aggregate:
+      recent_games is count() { where: weeks_ago < 3 }
+      recent_ppg is points_ppr.avg() { where: weeks_ago < 3 }
+      recent_expected is expected_points_ppr.avg() { where: weeks_ago < 3 }
+      prior_expected is expected_points_ppr.avg() { where: weeks_ago >= 3 and weeks_ago < 6 }
+      recent_snap_pct is snap_pct.avg() { where: weeks_ago < 3 }
+      prior_snap_pct is snap_pct.avg() { where: weeks_ago >= 3 and weeks_ago < 6 }
+      recent_target_share is target_share.avg() { where: weeks_ago < 3 }
+      prior_target_share is target_share.avg() { where: weeks_ago >= 3 and weeks_ago < 6 }
+      rostered_pct is market.rostered_pct.max()
+      adds_24h is market.adds_24h.max()
+      adds_7d is market.adds_7d.max()
+      injury_status is injury.report_status.max()
+    having: recent_games >= 2
+  }
+
+  #(doc) Waiver targets: rising expected points, rostered in under half of leagues, not ruled out.
+  #(doc) A null rostered_pct means FantasyPros did not rank the player this week.
+  view: waiver_targets is usage_trend + {
+    having:
+      recent_expected >= 5
+      and (rostered_pct < 50 or rostered_pct is null)
+      and (injury_status is null or injury_status != 'Out')
+    order_by: recent_expected desc
+    limit: 40
+  }
+
+  #(doc) Season points against expected, per game; at least 5 games
+  view: luck is {
+    group_by: player_id, player_name, position
+    aggregate:
+      games
+      ppr_per_game
+      expected_per_game
+      over_expected_per_game
+      rostered_pct is market.rostered_pct.max()
+    having: games >= 5 and expected_per_game >= 8
+  }
+
+  #(doc) Scoring below their opportunity: buy-low candidates
+  view: buy_low is luck + { order_by: over_expected_per_game asc; limit: 20 }
+
+  #(doc) Scoring above their opportunity, usually on touchdowns: sell-high candidates
+  view: sell_high is luck + { order_by: over_expected_per_game desc; limit: 20 }
+}
