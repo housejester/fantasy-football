@@ -1,6 +1,7 @@
-"""Refresh the package's data files from free public sources.
+"""Refresh the app's data from free public sources.
 
-Writes parquet into ../data/ (next to the model, never under public/):
+Writes parquet into ../data/ and, with --load <database>, replaces those tables in
+the Credible database the model reads:
 
   player_week.parquet  one row per skill player per week: box score, expected
                        points (ffopportunity) and offensive snap share
@@ -12,7 +13,9 @@ Writes parquet into ../data/ (next to the model, never under public/):
   depth.parquet        the latest offensive depth chart
   schedule.parquet     the season's games, played and upcoming
 
-Run: python scripts/fetch.py [--season 2026]
+  meta.parquet         season, latest week, Sleeper's week and the fetch time
+
+Run: python scripts/fetch.py [--season 2026] [--load nfl]
 Needs only `duckdb` (pip install duckdb).
 """
 
@@ -20,6 +23,7 @@ import argparse
 import datetime as dt
 import json
 import pathlib
+import subprocess
 import urllib.request
 
 import duckdb
@@ -50,6 +54,8 @@ def sleeper_json(path: str):
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--season", type=int)
+    ap.add_argument("--load", metavar="DATABASE", help="replace the tables in this Credible database")
+    ap.add_argument("--cred", default="cred", help="cred CLI command")
     args = ap.parse_args()
 
     root = pathlib.Path(__file__).resolve().parent.parent
@@ -193,12 +199,23 @@ def main() -> None:
     """)
 
     meta = {"season": s, "latest_week": latest, "sleeper_week": state["week"], "fetched_at": fetched_at}
-    # Served with the page so it can say how fresh the data is.
-    (root / "public" / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
+    # Loaded as a table so the page can say how fresh the data is.
+    con.execute(f"""
+      copy (select {s} as season, {latest} as latest_week, {state['week']} as sleeper_week,
+                   timestamptz '{fetched_at}' as fetched_at)
+      to '{out / "meta.parquet"}' (format parquet)
+    """)
     for f in sorted(out.glob("*.parquet")):
         n = con.execute(f"select count(*) from '{f}'").fetchone()[0]
         print(f"{f.name:22} {n:>7} rows")
     print(json.dumps(meta))
+
+    if args.load:
+        # Replace each table in the Credible database the model reads (nfl.table(...)),
+        # in whatever cell and environment the cred CLI is set to.
+        for f in sorted(out.glob("*.parquet")):
+            subprocess.run([*args.cred.split(), "add", "table", args.load, str(f),
+                            "--name", f.stem, "--replace"], check=True)
 
 
 if __name__ == "__main__":

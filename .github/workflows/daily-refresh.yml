@@ -1,0 +1,47 @@
+# Rebuilds the season's tables from nflverse, ffopportunity, Sleeper and
+# DynastyProcess, and replaces them in the Credible database the package reads.
+# nflverse republishes the whole season every day, so there is no history to keep.
+#
+# Secret:
+#   CRED_TOKEN  group access token for the jimmeh org's ff-sync group (staging)
+name: Daily data refresh
+
+on:
+  schedule:
+    # 13:00 UTC = 6 AM MST: after Monday night's game is in nflverse, before the day's waivers.
+    - cron: "0 13 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: daily-refresh
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install duckdb==2.0.1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Fetch and load into Credible
+        env:
+          CRED_TOKEN: ${{ secrets.CRED_TOKEN }}
+        run: |
+          npm install -g @credibledata/cred-cli@0.0.111
+          cred --cell staging set-access-token "$CRED_TOKEN" -o jimmeh
+          cred set cell staging
+          cred set environment fantasy-football
+          python -u scripts/fetch.py --load nfl

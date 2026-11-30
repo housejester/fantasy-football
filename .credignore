@@ -1,2 +1,5 @@
 # Local fetch cache, never published
 .raw/
+# Rebuilt daily into the nfl database, never published in the package
+data/
+scripts/__pycache__/

@@ -407,7 +407,7 @@
   // ---- boot -----------------------------------------------------------
   async function boot() {
     try {
-      const meta = await fetch("./meta.json").then(r => r.ok ? r.json() : null).catch(() => null);
+      const meta = (await Publisher.query(MODEL, "run: meta -> info").catch(() => []))[0];
       if (meta) {
         const when = new Date(meta.fetched_at).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
         document.getElementById("freshness").textContent =

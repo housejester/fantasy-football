@@ -5,37 +5,39 @@ scoring rules change positional ranks, and waiver targets from usage, expected
 points and what leagues are adding.
 
 ```
-fantasy.malloy      the model (sources, scoring formats, views)
-data/*.parquet      the data, rebuilt by scripts/fetch.py
-scripts/fetch.py    pulls nflverse, ffopportunity, Sleeper and DynastyProcess
-public/index.html   the data app (Publisher.query against fantasy.malloy)
-public/meta.json    season, latest week and fetch time, written by fetch.py
+fantasy.malloy                  the model (sources, scoring formats, views), reading nfl.table(...)
+scripts/fetch.py                pulls nflverse, ffopportunity, Sleeper and DynastyProcess into data/,
+                                and with --load nfl replaces those tables in Credible
+public/index.html               the data app (Publisher.query against fantasy.malloy)
+.github/workflows/daily-refresh.yml   runs fetch.py --load nfl every day at 13:00 UTC
 ```
 
-## Refresh the data
+## Data refresh
+
+The tables live in `nfl`, a Credible-managed database in the package's
+environment, and the workflow replaces them every morning. The package reads the
+database directly, so new data shows without publishing a new version. nflverse
+republishes the whole season every day, so nothing accumulates and `data/` is
+not kept in git.
+
+The workflow needs one secret, `CRED_TOKEN`: a group access token for the
+`ff-sync` group in the `jimmeh` staging org, which has modeler on the
+`fantasy-football` environment.
+
+By hand:
 
 ```
 pip install duckdb
-python scripts/fetch.py
+python scripts/fetch.py --load nfl
 ```
 
-Then publish a new version of the package. Run it after Monday night's game for
-a complete week, and again mid-week for fresh Sleeper adds and injury reports.
-
-## Preview locally
-
-With a `publisher.config.json` whose environment `demo` points at this
-directory:
-
-```
-npx @malloy-publisher/server@0.18.8 --server_root <dir with the config> --watch-env demo
-```
-
-Open http://localhost:4000/environments/demo/packages/fantasy-football/.
+`--load` acts on whatever Credible cell and environment `cred` is pinned to in
+this directory (`cred init`); check `cred status` first.
 
 ## Notes
 
 - `week` is a reserved word in Malloy, so the week column is `week_number`.
+- The page reads the data's season, latest week and fetch time from the `meta` table.
 - `weeks_ago` counts back from the latest week in the data; the latest week is
   partial until Monday night's game is final.
 - Full PPR is nflverse's `fantasy_points_ppr` (checked against the raw stats);

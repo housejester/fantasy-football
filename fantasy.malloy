@@ -1,6 +1,9 @@
 // Fantasy football, 2026 NFL regular season, skill positions (QB, RB, WR, TE).
 //
-// Data (refreshed by scripts/fetch.py, all free and public):
+// Tables live in the `nfl` database (a Credible-managed DuckLake), replaced daily by
+// scripts/fetch.py --load nfl, so new data shows without publishing a new version.
+//
+// Data (all free and public):
 //   nflverse        box scores, snap counts, injury report, schedule
 //   ffopportunity   expected fantasy points per player-week (PPR)
 //   Sleeper         trending adds and drops (top 100, 24 hours and 7 days)
@@ -9,23 +12,28 @@
 // `weeks_ago` counts back from the latest week in the data (0 = latest). The
 // latest week can be partial until Monday night's game is in.
 
-source: players is duckdb.table('data/players.parquet') extend {
+#(doc) The season, latest week and fetch time of the current data
+source: meta is nfl.table('meta') extend {
+  view: info is { select: * }
+}
+
+source: players is nfl.table('players') extend {
   primary_key: player_id
 }
 
-source: market is duckdb.table('data/market.parquet') extend {
+source: market is nfl.table('market') extend {
   primary_key: player_id
 }
 
-source: injuries is duckdb.table('data/injuries.parquet') extend {
+source: injuries is nfl.table('injuries') extend {
   primary_key: player_id
 }
 
-source: schedule is duckdb.table('data/schedule.parquet') extend {
+source: schedule is nfl.table('schedule') extend {
   primary_key: game_id
 }
 
-source: player_week is duckdb.table('data/player_week.parquet') extend {
+source: player_week is nfl.table('player_week') extend {
   join_one: market with player_id
   join_one: injury is injuries with player_id
 
