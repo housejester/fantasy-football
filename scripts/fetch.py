@@ -231,7 +231,6 @@ def main() -> None:
         os.environ.setdefault("CRED_ENV", "fantasy-football")
         cred = Credible(cred=args.cred)
         for f in sorted(out.glob("*.parquet")):
-            cred.put_table(args.load, f.stem)
             cred.load(args.load, f.stem, [f], mode="replace")
             print(f"{args.load}.{f.stem}: replaced")
 
