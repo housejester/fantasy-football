@@ -23,7 +23,9 @@ import argparse
 import datetime as dt
 import json
 import pathlib
-import subprocess
+import os
+import time
+import urllib.error
 import urllib.request
 
 import duckdb
@@ -38,10 +40,20 @@ SKILL = "('QB', 'RB', 'WR', 'TE')"
 UA = {"User-Agent": "fantasy-football-data-app/0.1"}
 
 
-def fetch(url: str, dest: pathlib.Path) -> pathlib.Path:
-    req = urllib.request.Request(url, headers=UA)
-    with urllib.request.urlopen(req, timeout=120) as r:
-        dest.write_bytes(r.read())
+def fetch(url: str, dest: pathlib.Path, attempts: int = 3) -> pathlib.Path:
+    # GitHub release downloads redirect to a short-lived signed URL, which now and
+    # then answers an expired-token error (HTTP 618); a fresh request gets a new one.
+    for attempt in range(1, attempts + 1):
+        try:
+            req = urllib.request.Request(url, headers=UA)
+            with urllib.request.urlopen(req, timeout=120) as r:
+                dest.write_bytes(r.read())
+            return dest
+        except (urllib.error.HTTPError, urllib.error.URLError) as e:
+            if attempt == attempts:
+                raise
+            print(f"retrying {url} after {e}")
+            time.sleep(5 * attempt)
     return dest
 
 
@@ -211,11 +223,17 @@ def main() -> None:
     print(json.dumps(meta))
 
     if args.load:
-        # Replace each table in the Credible database the model reads (nfl.table(...)),
-        # in whatever cell and environment the cred CLI is set to.
+        # Replace each table in the Credible database the model reads (nfl.table(...))
+        # through the control plane's table and load API (credible.py), in CRED_ORG /
+        # CRED_ENV on CRED_CELL (default jimmeh / fantasy-football on staging).
+        from credible import Credible
+        os.environ.setdefault("CRED_ORG", "jimmeh")
+        os.environ.setdefault("CRED_ENV", "fantasy-football")
+        cred = Credible(cred=args.cred)
         for f in sorted(out.glob("*.parquet")):
-            subprocess.run([*args.cred.split(), "add", "table", args.load, str(f),
-                            "--name", f.stem, "--replace"], check=True)
+            cred.put_table(args.load, f.stem)
+            cred.load(args.load, f.stem, [f], mode="replace")
+            print(f"{args.load}.{f.stem}: replaced")
 
 
 if __name__ == "__main__":
